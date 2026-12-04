@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sistem Pendataan Aset IT - PT Beka Wire Indonesia</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen font-sans">
+
+  <!-- Header -->
+  <header class="bg-slate-900 text-white shadow">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight">IT Asset Management</h1>
+        <p class="text-xs text-slate-400">PT Beka Wire Indonesia — Inventaris, Penempatan & Riwayat Mutasi</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button onclick="exportCSV()" class="bg-slate-700 hover:bg-slate-600 text-sm px-3 py-2 rounded-lg font-medium transition">
+          Export CSV
+        </button>
+        <button onclick="openAddModal()" class="bg-blue-600 hover:bg-blue-500 text-sm px-4 py-2 rounded-lg font-semibold shadow transition">
+          + Tambah Aset Baru
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 py-6 space-y-6">
+
+    <!-- Ringkasan Statistik -->
+    <section class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <p class="text-xs font-medium text-slate-500 uppercase">Total Aset</p>
+        <p id="statTotal" class="text-2xl font-bold text-slate-800 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <p class="text-xs font-medium text-emerald-600 uppercase">Dipakai (In Use)</p>
+        <p id="statInUse" class="text-2xl font-bold text-emerald-600 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <p class="text-xs font-medium text-amber-600 uppercase">Spare / Gudang IT</p>
+        <p id="statSpare" class="text-2xl font-bold text-amber-600 mt-1">0</p>
+      </div>
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200">
+        <p class="text-xs font-medium text-rose-600 uppercase">Rusak / Service</p>
+        <p id="statBroken" class="text-2xl font-bold text-rose-600 mt-1">0</p>
+      </div>
+    </section>
+
+    <!-- Tab Navigasi -->
+    <div class="flex border-b border-slate-300 gap-4">
+      <button id="tabAssetsBtn" onclick="switchTab('assets')" class="pb-2 px-1 text-sm font-semibold border-b-2 border-blue-600 text-blue-600">
+        Daftar Aset Aktif
+      </button>
+      <button id="tabHistoryBtn" onclick="switchTab('history')" class="pb-2 px-1 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700">
+        Riwayat Perpindahan / Mutasi
+      </button>
+    </div>
+
+    <!-- PANEL 1: DAFTAR ASET -->
+    <section id="panelAssets" class="space-y-4">
+      <!-- Filter & Pencarian -->
+      <div class="bg-white p-4 rounded-xl shadow-sm border border-slate-200 grid grid-cols-1 md:grid-cols-4 gap-3">
+        <input type="text" id="searchInput" oninput="renderAssets()" placeholder="Cari kode, nama perangkat, PIC, SN..." class="md:col-span-2 border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500" />
+        <select id="filterCategory" onchange="renderAssets()" class="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="">Semua Kategori</option>
+          <option value="Laptop / PC">Laptop / PC</option>
+          <option value="Network / Switch / Router">Network / Switch / Router</option>
+          <option value="Printer / Barcode Zebra">Printer / Barcode Zebra</option>
+          <option value="CCTV / NVR">CCTV / NVR</option>
+          <option value="Timbangan Digital / SCADA">Timbangan Digital / SCADA</option>
+          <option value="VoIP / Telepon">VoIP / Telepon</option>
+          <option value="Lainnya">Lainnya</option>
+        </select>
+        <select id="filterStatus" onchange="renderAssets()" class="border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="">Semua Status</option>
+          <option value="In Use">In Use</option>
+          <option value="Spare / Gudang IT">Spare / Gudang IT</option>
+          <option value="Rusak / Service">Rusak / Service</option>
+        </select>
+      </div>
+
+      <!-- Tabel Aset -->
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-xs">
+              <th class="py-3 px-4">Kode Aset</th>
+              <th class="py-3 px-4">Perangkat & SN</th>
+              <th class="py-3 px-4">Kategori</th>
+              <th class="py-3 px-4">Lokasi Penyimpanan</th>
+              <th class="py-3 px-4">Dipakai Oleh (PIC)</th>
+              <th class="py-3 px-4">Status</th>
+              <th class="py-3 px-4 text-right">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="assetTableBody" class="divide-y divide-slate-200">
+            <tr><td colspan="7" class="py-6 text-center text-slate-400">Memuat data aset...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- PANEL 2: RIWAYAT MUTASI -->
+    <section id="panelHistory" class="hidden space-y-4">
+      <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="bg-slate-50 border-b border-slate-200 text-slate-600 uppercase text-xs">
+              <th class="py-3 px-4">Waktu Mutasi</th>
+              <th class="py-3 px-4">Aset</th>
+              <th class="py-3 px-4">Dari (PIC & Lokasi)</th>
+              <th class="py-3 px-4">Ke (PIC & Lokasi)</th>
+              <th class="py-3 px-4">Keterangan</th>
+            </tr>
+          </thead>
+          <tbody id="historyTableBody" class="divide-y divide-slate-200">
+            <tr><td colspan="5" class="py-6 text-center text-slate-400">Memuat riwayat mutasi...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- MODAL TAMBAH / EDIT ASET -->
+  <div id="assetModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-lg w-full p-6 shadow-xl space-y-4">
+      <div class="flex justify-between items-center border-b pb-3">
+        <h2 id="assetModalTitle" class="text-lg font-bold">Tambah Aset Baru</h2>
+        <button onclick="closeAssetModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <form id="assetForm" onsubmit="saveAsset(event)" class="space-y-3 text-sm">
+        <input type="hidden" id="editAssetId" />
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium mb-1">Kode Aset *</label>
+            <input type="text" id="assetCode" required placeholder="Contoh: BW-IT-LPT-001" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Kategori *</label>
+            <select id="assetCategory" required class="w-full border rounded-lg px-3 py-2">
+              <option value="Laptop / PC">Laptop / PC</option>
+              <option value="Network / Switch / Router">Network / Switch / Router</option>
+              <option value="Printer / Barcode Zebra">Printer / Barcode Zebra</option>
+              <option value="CCTV / NVR">CCTV / NVR</option>
+              <option value="Timbangan Digital / SCADA">Timbangan Digital / SCADA</option>
+              <option value="VoIP / Telepon">VoIP / Telepon</option>
+              <option value="Lainnya">Lainnya</option>
+            </select>
+          </div>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">Nama / Tipe Perangkat *</label>
+          <input type="text" id="assetName" required placeholder="Contoh: Laptop MSI Modern 14 / Zebra ZD421" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium mb-1">Serial Number (SN)</label>
+            <input type="text" id="assetSN" placeholder="Opsional" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Status *</label>
+            <select id="assetStatus" required class="w-full border rounded-lg px-3 py-2">
+              <option value="In Use">In Use</option>
+              <option value="Spare / Gudang IT">Spare / Gudang IT</option>
+              <option value="Rusak / Service">Rusak / Service</option>
+            </select>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label class="block font-medium mb-1">Lokasi Penyimpanan *</label>
+            <input type="text" id="assetLocation" required placeholder="Contoh: Gudang IT / Office Lt.2" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+          <div>
+            <label class="block font-medium mb-1">Dipakai Oleh (PIC) *</label>
+            <input type="text" id="assetHolder" required placeholder="Nama Karyawan / Gudang IT" class="w-full border rounded-lg px-3 py-2" />
+          </div>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">Catatan</label>
+          <textarea id="assetNotes" rows="2" placeholder="Spesifikasi singkat, kondisi, atau kelengkapan..." class="w-full border rounded-lg px-3 py-2"></textarea>
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t">
+          <button type="button" onclick="closeAssetModal()" class="px-4 py-2 rounded-lg border text-slate-600 hover:bg-slate-50">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-500">Simpan Data</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL MUTASI / PINDAH TANGAN -->
+  <div id="moveModal" class="hidden fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-xl max-w-md w-full p-6 shadow-xl space-y-4">
+      <div class="flex justify-between items-center border-b pb-3">
+        <h2 class="text-lg font-bold">Mutasi / Pindahkan Aset</h2>
+        <button onclick="closeMoveModal()" class="text-slate-400 hover:text-slate-600 text-xl">&times;</button>
+      </div>
+      <div class="bg-slate-50 p-3 rounded-lg text-xs space-y-1 border">
+        <p><span class="font-semibold">Aset:</span> <span id="moveAssetLabel"></span></p>
+        <p><span class="font-semibold">PIC Saat Ini:</span> <span id="moveFromHolderLabel"></span></p>
+        <p><span class="font-semibold">Lokasi Saat Ini:</span> <span id="moveFromLocLabel"></span></p>
+      </div>
+      <form id="moveForm" onsubmit="submitMovement(event)" class="space-y-3 text-sm">
+        <input type="hidden" id="moveAssetId" />
+        <div>
+          <label class="block font-medium mb-1">Dipindahkan ke Siapa (PIC Baru) *</label>
+          <input type="text" id="moveToHolder" required placeholder="Nama penerima baru / Gudang IT" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-medium mb-1">Lokasi Penyimpanan Baru *</label>
+          <input type="text" id="moveToLocation" required placeholder="Ruangan / Area baru" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div>
+          <label class="block font-medium mb-1">Status Setelah Dipindah *</label>
+          <select id="moveNewStatus" required class="w-full border rounded-lg px-3 py-2">
+            <option value="In Use">In Use</option>
+            <option value="Spare / Gudang IT">Spare / Gudang IT</option>
+            <option value="Rusak / Service">Rusak / Service</option>
+          </select>
+        </div>
+        <div>
+          <label class="block font-medium mb-1">Alasan / Keterangan Mutasi *</label>
+          <input type="text" id="moveReason" required placeholder="Contoh: Penggantian unit lama / Penempatan karyawan baru" class="w-full border rounded-lg px-3 py-2" />
+        </div>
+        <div class="flex justify-end gap-2 pt-3 border-t">
+          <button type="button" onclick="closeMoveModal()" class="px-4 py-2 rounded-lg border text-slate-600 hover:bg-slate-50">Batal</button>
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-500">Proses Mutasi</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    // =====================================================================
+    // KONFIGURASI SUPABASE (GANTI KUNCI DI BAWAH DENGAN MILIK ANDA)
+    // =====================================================================
+    const SUPABASE_URL = "https://mgtppzbckcvyjobgstlc.supabase.co";
+    const SUPABASE_KEY = "sb_publishable_ZmV7GQKbYtuyarbnc1aTsg_XyDacJzs";
+    // =====================================================================
+
+    const db = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+    let allAssets = [];
+    let allMovements = [];
+
+    async function loadData() {
+      const { data: assets, error: errA } = await db
+        .from("assets")
+        .select("*")
+        .order("updated_at", { ascending: false });
+
+      if (errA) {
+        alert("Gagal memuat data dari Supabase. Pastikan API Key sudah benar dan tabel sudah dibuat.\n\nError: " + errA.message);
+        return;
+      }
+
+      allAssets = assets || [];
+      updateStats();
+      renderAssets();
+
+      const { data: moves } = await db
+        .from("asset_movements")
+        .select("*")
+        .order("moved_at", { ascending: false });
+
+      allMovements = moves || [];
+      renderHistory();
+    }
+
+    function updateStats() {
+      document.getElementById("statTotal").textContent = allAssets.length;
+      document.getElementById("statInUse").textContent = allAssets.filter(a => a.status === "In Use").length;
+      document.getElementById("statSpare").textContent = allAssets.filter(a => a.status === "Spare / Gudang IT").length;
+      document.getElementById("statBroken").textContent = allAssets.filter(a => a.status === "Rusak / Service").length;
+    }
+
+    function renderAssets() {
+      const q = document.getElementById("searchInput").value.toLowerCase();
+      const cat = document.getElementById("filterCategory").value;
+      const st = document.getElementById("filterStatus").value;
+
+      const filtered = allAssets.filter(a => {
+        const matchText =
+          a.asset_code.toLowerCase().includes(q) ||
+          a.asset_name.toLowerCase().includes(q) ||
+          a.current_holder.toLowerCase().includes(q) ||
+          a.current_location.toLowerCase().includes(q) ||
+          (a.serial_number && a.serial_number.toLowerCase().includes(q));
+        const matchCat = !cat || a.category === cat;
+        const matchSt = !st || a.status === st;
+        return matchText && matchCat && matchSt;
+      });
+
+      const tbody = document.getElementById("assetTableBody");
+      if (filtered.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="7" class="py-8 text-center text-slate-400">Belum ada data aset yang sesuai.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = filtered.map(a => {
+        let badgeColor = "bg-emerald-100 text-emerald-700";
+        if (a.status === "Spare / Gudang IT") badgeColor = "bg-amber-100 text-amber-700";
+        if (a.status === "Rusak / Service") badgeColor = "bg-rose-100 text-rose-700";
+
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 font-mono font-semibold text-blue-700">${a.asset_code}</td>
+            <td class="py-3 px-4">
+              <div class="font-medium text-slate-800">${a.asset_name}</div>
+              <div class="text-xs text-slate-400">SN: ${a.serial_number || "-"}</div>
+            </td>
+            <td class="py-3 px-4 text-slate-600">${a.category}</td>
+            <td class="py-3 px-4 font-medium">${a.current_location}</td>
+            <td class="py-3 px-4 font-medium">${a.current_holder}</td>
+            <td class="py-3 px-4">
+              <span class="px-2.5 py-1 rounded-full text-xs font-semibold ${badgeColor}">${a.status}</span>
+            </td>
+            <td class="py-3 px-4 text-right space-x-1 whitespace-nowrap">
+              <button onclick="openMoveModal(${a.id})" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs px-2.5 py-1.5 rounded font-medium">Pindah</button>
+              <button onclick="openEditModal(${a.id})" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs px-2.5 py-1.5 rounded font-medium">Edit</button>
+              <button onclick="deleteAsset(${a.id}, '${a.asset_code}')" class="bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs px-2.5 py-1.5 rounded font-medium">Hapus</button>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function renderHistory() {
+      const tbody = document.getElementById("historyTableBody");
+      if (allMovements.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="py-8 text-center text-slate-400">Belum ada riwayat perpindahan aset.</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = allMovements.map(m => {
+        const tgl = new Date(m.moved_at).toLocaleString("id-ID", {
+          day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit"
+        });
+        return `
+          <tr class="hover:bg-slate-50">
+            <td class="py-3 px-4 text-xs text-slate-500 whitespace-nowrap">${tgl}</td>
+            <td class="py-3 px-4">
+              <div class="font-mono font-semibold text-blue-700">${m.asset_code}</div>
+              <div class="text-xs text-slate-600">${m.asset_name}</div>
+            </td>
+            <td class="py-3 px-4 text-xs">
+              <span class="font-semibold">${m.from_holder}</span><br/>
+              <span class="text-slate-500">${m.from_location}</span>
+            </td>
+            <td class="py-3 px-4 text-xs">
+              <span class="font-semibold text-emerald-700">${m.to_holder}</span><br/>
+              <span class="text-slate-500">${m.to_location}</span>
+            </td>
+            <td class="py-3 px-4 text-xs text-slate-600">${m.reason || "-"}</td>
+          </tr>
+        `;
+      }).join("");
+    }
+
+    function switchTab(tab) {
+      const isAssets = tab === "assets";
+      document.getElementById("panelAssets").classList.toggle("hidden", !isAssets);
+      document.getElementById("panelHistory").classList.toggle("hidden", isAssets);
+
+      document.getElementById("tabAssetsBtn").className = isAssets
+        ? "pb-2 px-1 text-sm font-semibold border-b-2 border-blue-600 text-blue-600"
+        : "pb-2 px-1 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700";
+
+      document.getElementById("tabHistoryBtn").className = !isAssets
+        ? "pb-2 px-1 text-sm font-semibold border-b-2 border-blue-600 text-blue-600"
+        : "pb-2 px-1 text-sm font-semibold border-b-2 border-transparent text-slate-500 hover:text-slate-700";
+    }
+
+    // Modal Tambah & Edit
+    function openAddModal() {
+      document.getElementById("assetModalTitle").textContent = "Tambah Aset Baru";
+      document.getElementById("assetForm").reset();
+      document.getElementById("editAssetId").value = "";
+      document.getElementById("assetModal").classList.remove("hidden");
+    }
+
+    function openEditModal(id) {
+      const a = allAssets.find(x => x.id === id);
+      if (!a) return;
+      document.getElementById("assetModalTitle").textContent = "Edit Data Aset";
+      document.getElementById("editAssetId").value = a.id;
+      document.getElementById("assetCode").value = a.asset_code;
+      document.getElementById("assetCategory").value = a.category;
+      document.getElementById("assetName").value = a.asset_name;
+      document.getElementById("assetSN").value = a.serial_number || "";
+      document.getElementById("assetStatus").value = a.status;
+      document.getElementById("assetLocation").value = a.current_location;
+      document.getElementById("assetHolder").value = a.current_holder;
+      document.getElementById("assetNotes").value = a.notes || "";
+      document.getElementById("assetModal").classList.remove("hidden");
+    }
+
+    function closeAssetModal() {
+      document.getElementById("assetModal").classList.add("hidden");
+    }
+
+    async function saveAsset(e) {
+      e.preventDefault();
+      const id = document.getElementById("editAssetId").value;
+      const payload = {
+        asset_code: document.getElementById("assetCode").value.trim(),
+        category: document.getElementById("assetCategory").value,
+        asset_name: document.getElementById("assetName").value.trim(),
+        serial_number: document.getElementById("assetSN").value.trim(),
+        status: document.getElementById("assetStatus").value,
+        current_location: document.getElementById("assetLocation").value.trim(),
+        current_holder: document.getElementById("assetHolder").value.trim(),
+        notes: document.getElementById("assetNotes").value.trim(),
+        updated_at: new Date().toISOString()
+      };
+
+      if (id) {
+        const { error } = await db.from("assets").update(payload).eq("id", id);
+        if (error) return alert("Gagal mengupdate aset: " + error.message);
+      } else {
+        const { data: inserted, error } = await db.from("assets").insert([payload]).select();
+        if (error) return alert("Gagal menambah aset: " + error.message);
+
+        if (inserted && inserted[0]) {
+          await db.from("asset_movements").insert([{
+            asset_id: inserted[0].id,
+            asset_code: payload.asset_code,
+            asset_name: payload.asset_name,
+            from_holder: "Registrasi Baru",
+            to_holder: payload.current_holder,
+            from_location: "-",
+            to_location: payload.current_location,
+            reason: "Input aset baru ke sistem"
+          }]);
+        }
+      }
+
+      closeAssetModal();
+      loadData();
+    }
+
+    async function deleteAsset(id, code) {
+      if (!confirm(`Yakin ingin menghapus aset ${code}? Riwayat mutasi aset ini juga akan ikut terhapus.`)) return;
+      const { error } = await db.from("assets").delete().eq("id", id);
+      if (error) return alert("Gagal menghapus: " + error.message);
+      loadData();
+    }
+
+    // Modal Mutasi / Pindah Tangan
+    function openMoveModal(id) {
+      const a = allAssets.find(x => x.id === id);
+      if (!a) return;
+      document.getElementById("moveForm").reset();
+      document.getElementById("moveAssetId").value = a.id;
+      document.getElementById("moveAssetLabel").textContent = `${a.asset_code} — ${a.asset_name}`;
+      document.getElementById("moveFromHolderLabel").textContent = a.current_holder;
+      document.getElementById("moveFromLocLabel").textContent = a.current_location;
+      document.getElementById("moveNewStatus").value = a.status;
+      document.getElementById("moveModal").classList.remove("hidden");
+    }
+
+    function closeMoveModal() {
+      document.getElementById("moveModal").classList.add("hidden");
+    }
+
+    async function submitMovement(e) {
+      e.preventDefault();
+      const id = Number(document.getElementById("moveAssetId").value);
+      const a = allAssets.find(x => x.id === id);
+      if (!a) return;
+
+      const toHolder = document.getElementById("moveToHolder").value.trim();
+      const toLocation = document.getElementById("moveToLocation").value.trim();
+      const newStatus = document.getElementById("moveNewStatus").value;
+      const reason = document.getElementById("moveReason").value.trim();
+
+      const { error: errUpdate } = await db
+        .from("assets")
+        .update({
+          current_holder: toHolder,
+          current_location: toLocation,
+          status: newStatus,
+          updated_at: new Date().toISOString()
+        })
+        .eq("id", id);
+
+      if (errUpdate) return alert("Gagal memperbarui aset: " + errUpdate.message);
+
+      const { error: errLog } = await db.from("asset_movements").insert([{
+        asset_id: a.id,
+        asset_code: a.asset_code,
+        asset_name: a.asset_name,
+        from_holder: a.current_holder,
+        to_holder: toHolder,
+        from_location: a.current_location,
+        to_location: toLocation,
+        reason: reason
+      }]);
+
+      if (errLog) return alert("Aset pindah, tapi gagal mencatat log: " + errLog.message);
+
+      closeMoveModal();
+      loadData();
+    }
+
+    // Export CSV
+    function exportCSV() {
+      if (allAssets.length === 0) return alert("Belum ada data untuk diexport.");
+      const headers = ["Kode Aset", "Nama Perangkat", "Kategori", "Serial Number", "Status", "Lokasi", "PIC Pemegang", "Catatan"];
+      const rows = allAssets.map(a => [
+        a.asset_code, a.asset_name, a.category, a.serial_number || "", a.status, a.current_location, a.current_holder, (a.notes || "").replace(/\n/g, " ")
+      ]);
+      const csvContent = [headers, ...rows]
+        .map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(","))
+        .join("\n");
+
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `Inventaris_Aset_IT_${new Date().toISOString().slice(0,10)}.csv`;
+      link.click();
+    }
+
+    loadData();
+  </script>
+</body>
+</html>
